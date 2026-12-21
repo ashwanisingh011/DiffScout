@@ -1,0 +1,52 @@
+name: DiffScout review publisher
+
+on: 
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs: 
+  publish-review:
+    if: >-
+      github.event.pull_request.user.id == github.repository_owner_id &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.pull_request.draft == false
+
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    
+
+    steps:
+      - name: Verify the review target
+        env: 
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf 'Eligible PR #%s\nHead commit: %s\n' "$PR_NUMBER" "$HEAD_SHA"
+      - name: Post the test review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          pr_endpoint="repos/$REPO/pulls/$PR_NUMBER"
+
+          current_head="$(gh api "$pr_endpoint" \
+            --jq 'select(.state == "open" and .draft == false) | .head.sha')"
+
+          if [[ "$current_head" != "$HEAD_SHA" ]]; then
+            printf 'Skipping PR #%s: no longer ready at this revision.\n' "$PR_NUMBER"
+            exit 0
+          fi
+
+          gh api --method POST "$pr_endpoint/reviews" \
+            -f event=COMMENT \
+            -f commit_id="$HEAD_SHA" \
+            -f body='DiffScout received this test revision.' \
+            --jq '.id'
+
