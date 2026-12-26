@@ -32,9 +32,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
         run: |
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
-          --jq '.[] | {filename, status, additions, deletions, hasPatch: ((.patch // "") | length > 0)}'
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" |
+            jq -rs '
+              flatten(1)
+              | map({filename, status, additions, deletions,
+                     hasPatch: ((.patch // "") | length > 0)})
+              | (.[] | @json),
+                "Changed files: \(length)",
+                "With a text patch: \(map(select(.hasPatch)) | length)",
+                "Without a text patch: \(map(select(.hasPatch | not)) | length)"
+            '
 
       - name: Post the test review
         env:
