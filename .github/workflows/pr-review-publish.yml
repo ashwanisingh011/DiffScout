@@ -32,8 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-
-      run: |
+        run: |
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
           --jq '.[] | {filename, status, additions, deletions}'
 
