@@ -36,15 +36,29 @@ jobs:
         run: |
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" |
             jq -rs '
+              def added_lines:
+                reduce ((. // "") | split("\n")[]) as $line
+                  ({nextLine: null, added: []};
+                   if ($line | startswith("@@ ")) then
+                     .nextLine = ([$line | capture("^@@ -[0-9]+(,[0-9]+)? \\+(?<start>[0-9]+)(,[0-9]+)? @@") | .start | tonumber][0])
+                   elif .nextLine == null then .
+                   elif ($line | startswith("+")) then
+                     .added += [.nextLine] | .nextLine += 1
+                   elif ($line | startswith(" ")) then
+                     .nextLine += 1
+                   else .
+                   end)
+                | .added;
+
               flatten(1)
               | map({filename, status, additions, deletions,
-                     hasPatch: ((.patch // "") | length > 0)})
+                     hasPatch: ((.patch // "") | length > 0),
+                     addedLines: (.patch | added_lines)})
               | (.[] | @json),
                 "Changed files: \(length)",
                 "With a text patch: \(map(select(.hasPatch)) | length)",
                 "Without a text patch: \(map(select(.hasPatch | not)) | length)"
             '
-
       - name: Post the test review
         env:
           GH_TOKEN: ${{ github.token }}
